@@ -238,3 +238,27 @@ func TestCompareFloatsWithEpsilon(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONOptionsArrayChanges(t *testing.T) {
+	for _, test := range []struct {
+		a, b, want string
+		diff       Difference
+	}{
+		{`{"users":[]}`, `{"users":[{"foo":"bar"}]}`, `{"users":[{"prop-added":{"foo":"bar"}}]}`, NoMatch},
+		{`[1,[2],null]`, `[]`, `[{"prop-removed":1},{"prop-removed":[2]},{"prop-removed":null}]`, SupersetMatch},
+		{`[1]`, `[2,3]`, `[{"changed":[1,2]},{"prop-added":3}]`, NoMatch},
+		{`[]`, `["x",false]`, `[{"prop-added":"x"},{"prop-added":false}]`, NoMatch},
+	} {
+		for _, skip := range []bool{false, true} {
+			opts := DefaultJSONOptions()
+			opts.SkipMatches = skip
+			diff, got := Compare([]byte(test.a), []byte(test.b), &opts)
+			var compact bytes.Buffer
+			if err := json.Compact(&compact, []byte(got)); err != nil {
+				t.Errorf("SkipMatches=%t: %v in %s", skip, err, got)
+			} else if diff != test.diff || compact.String() != test.want {
+				t.Errorf("SkipMatches=%t: got %s %s, want %s %s", skip, diff, &compact, test.diff, test.want)
+			}
+		}
+	}
+}

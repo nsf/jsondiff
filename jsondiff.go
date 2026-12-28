@@ -446,6 +446,31 @@ func (ctx *context) collectDiffs(it dualIterator) (diffs []string, last int) {
 	return
 }
 
+func (ctx *context) writeUnmatched(buf *bytes.Buffer, it dualIterator, tag *Tag, value interface{}) {
+	// JSON property tags need a key. An array element has none, so wrap the
+	// complete value once instead of repeating the tag on each output line.
+	if _, array := it.(*dualSliceIterator); array {
+		defaults := DefaultJSONOptions()
+		var key string
+		switch *tag {
+		case defaults.Added:
+			key = "prop-added"
+		case defaults.Removed:
+			key = "prop-removed"
+		}
+		if key != "" {
+			if data, err := json.Marshal(map[string]interface{}{key: value}); err == nil {
+				ctx.terminateTag(buf)
+				buf.Write(data)
+				return
+			}
+		}
+	}
+	ctx.tag(buf, tag)
+	it.key(buf)
+	ctx.writeValue(buf, value, true)
+}
+
 func (ctx *context) printCollectionDiff(cfg *collectionConfig, it dualIterator) string {
 	var buf bytes.Buffer
 	diffs, lastDiff := ctx.collectDiffs(it.clone())
@@ -481,16 +506,12 @@ func (ctx *context) printCollectionDiff(cfg *collectionConfig, it dualIterator) 
 		} else if aok {
 			equals = false
 			ctx.printSkipped(&buf, &noDiffSpan, cfg.skipped, false)
-			ctx.tag(&buf, &ctx.opts.Removed)
-			it.key(&buf)
-			ctx.writeValue(&buf, va, true)
+			ctx.writeUnmatched(&buf, it, &ctx.opts.Removed, va)
 			ctx.result(SupersetMatch)
 		} else if bok {
 			equals = false
 			ctx.printSkipped(&buf, &noDiffSpan, cfg.skipped, false)
-			ctx.tag(&buf, &ctx.opts.Added)
-			it.key(&buf)
-			ctx.writeValue(&buf, vb, true)
+			ctx.writeUnmatched(&buf, it, &ctx.opts.Added, vb)
 			ctx.result(NoMatch)
 		}
 		if ctx.opts.SkipMatches && equals {
